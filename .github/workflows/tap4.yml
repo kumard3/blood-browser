@@ -1,0 +1,30 @@
+name: Tap four
+on:
+  push:
+    branches: [tap4]
+permissions:
+  contents: read
+jobs:
+  tap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: { path: m, persist-credentials: false }
+      - uses: actions/checkout@v7
+        with: { ref: tap-local-files, path: r, persist-credentials: false }
+      - run: |
+          sudo fallocate -l 20G /mnt/bb.swap || sudo fallocate -l 12G /mnt/bb.swap
+          sudo chmod 600 /mnt/bb.swap && sudo mkswap /mnt/bb.swap >/dev/null && sudo swapon /mnt/bb.swap || true
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang lld fonts-liberation fonts-noto-color-emoji fonts-noto-cjk fonts-noto-core >/dev/null
+          cd r && git log -1 --format=%h && ./install.sh toolchain && export PATH="$HOME/.blood/bin:$PATH" && ./install.sh build --prefix "$RUNNER_TEMP/stage"
+      - run: |
+          B="$RUNNER_TEMP/stage/bin/blood-browser"; (cd r && node tests/smoke/smoke.mjs "$B" --js | tail -2)
+          cd m/measure && npm init -y >/dev/null && npm i --silent playwright-core
+          for round in 1 2; do
+            mkdir -p "$RUNNER_TEMP/cold$round"
+            echo "== round $round, fonts, empty cache"; node font2.mjs "$B" "$RUNNER_TEMP/cold$round" "9${round}00"
+            echo "== round $round, fonts, filled cache"; node font2.mjs "$B" "$RUNNER_TEMP/cold$round" "9${round}50"
+          done
+          cd "$GITHUB_WORKSPACE/r/tests/cdp" && (npm ci --silent || npm i --silent)
+          node run.mjs --browser "$B" --how connect --jobs 2 --quiet | tail -8
