@@ -1,0 +1,39 @@
+name: Linux check
+on:
+  push:
+    branches: [linux-check]
+permissions:
+  contents: read
+jobs:
+  run:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: check-fix, ref: tap-local-files, command: blood check }
+          - { name: net-fix, ref: tap-local-files, command: blood test pkg/net pkg/netio }
+          - { name: unit-fix, ref: tap-local-files, command: BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching }
+          - { name: unit-main, ref: main, command: BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching }
+          - { name: build-fix, ref: tap-local-files, command: ./install.sh build --prefix "$RUNNER_TEMP/stage" }
+          - { name: build-main, ref: main, command: ./install.sh build --prefix "$RUNNER_TEMP/stage" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: '${{ matrix.ref }}', persist-credentials: false }
+      - run: |
+          sudo fallocate -l 20G /mnt/bb.swap || sudo fallocate -l 12G /mnt/bb.swap
+          sudo chmod 600 /mnt/bb.swap && sudo mkswap /mnt/bb.swap >/dev/null && sudo swapon /mnt/bb.swap || true
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang lld fonts-liberation fonts-noto-color-emoji fonts-noto-cjk >/dev/null
+          ./install.sh toolchain
+      - run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          ${{ matrix.command }}
+      - if: startsWith(matrix.name, 'build')
+        run: |
+          mkdir out && gzip -9nc "$RUNNER_TEMP/stage/bin/blood-browser" > out/bb.gz
+          node tests/smoke/smoke.mjs "$RUNNER_TEMP/stage/bin/blood-browser" --js
+      - if: startsWith(matrix.name, 'build')
+        uses: actions/upload-artifact@v7
+        with: { name: 'linux-${{ matrix.name }}', path: out/ }
