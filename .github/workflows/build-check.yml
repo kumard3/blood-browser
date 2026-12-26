@@ -1,0 +1,42 @@
+name: Build check
+on:
+  push:
+    branches: [build-check]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [main, tap-local-files, fix-and-138]
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: '${{ matrix.ref }}', persist-credentials: false }
+      - run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          time ./install.sh build --prefix "$RUNNER_TEMP/stage"
+          codesign --force --sign - --identifier dev.context.blood-browser "$RUNNER_TEMP/stage/bin/blood-browser"
+          mkdir out && gzip -9nc "$RUNNER_TEMP/stage/bin/blood-browser" > out/bb.gz && shasum -a 256 out/bb.gz
+      - uses: actions/upload-artifact@v7
+        with: { name: 'bb-${{ matrix.ref }}', path: out/ }
+      - run: |
+          node tests/smoke/smoke.mjs "$RUNNER_TEMP/stage/bin/blood-browser" --js
+          node packaging/font-smoke.mjs "$RUNNER_TEMP/stage/bin/blood-browser"
+  unit:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [pkg/net pkg/netio pkg/fonts, pkg/engine/web, pkg/app]
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: tap-local-files, persist-credentials: false }
+      - run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          ./install.sh toolchain
+          blood check
+          blood test ${{ matrix.target }}
