@@ -12,8 +12,7 @@ jobs:
       matrix:
         include:
           - { name: main, ref: 4d93131c044feaf53c6225820845b498e67d8993 }
-          - { name: tap, ref: tap-rebased }
-          - { name: sheets, ref: share-adopted-sheets }
+          - { name: tap, ref: tap-local-files }
           - { name: emoji, ref: emoji-pictures-when-painted }
     runs-on: macos-15
     timeout-minutes: 90
@@ -39,7 +38,7 @@ jobs:
       - uses: actions/download-artifact@v7
         with: { path: got }
       - run: |
-          for n in main tap sheets emoji; do gunzip -c got/mac-$n/bb.gz > measure/bb-$n; chmod +x measure/bb-$n; done
+          for n in main tap emoji; do gunzip -c got/mac-$n/bb.gz > measure/bb-$n; chmod +x measure/bb-$n; done
           C="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; "$C" --version; sw_vers -productVersion; sysctl -n machdep.cpu.brand_string
           ls -la "/System/Library/Fonts/Apple Color Emoji.ttc"
           cd measure && npm init -y >/dev/null && npm i --silent playwright-core && npm ls playwright-core | tail -2
@@ -51,5 +50,3 @@ jobs:
           mkdir -p "$RUNNER_TEMP/hc"; echo "== Chrome"; node font2.mjs "$C" "$RUNNER_TEMP/hc" 9700
           echo "== one emoji, text only and painted"; node emomem.mjs "$RUNNER_TEMP/h1main" 18900 "$PWD/bb-main" "$PWD/bb-emoji" "$C"
           echo "== emoji output, main and emoji"; node emo.mjs "$RUNNER_TEMP/h1main" 18700 "$PWD/bb-main" "$PWD/bb-emoji"
-          for n in main sheets; do echo "== shared sheet, $n"; node adopt.mjs "$PWD/bb-$n" 18200; done
-          echo "== shared sheet, Chrome"; node adopt.mjs "$C" 18400
