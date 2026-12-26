@@ -95,7 +95,7 @@ pub fn Host.start_fonts(mut h: Host) {
     h.font.started = now()
     // The cache answers first: the I/O thread takes commands in order.
     if h.font.previous.is_empty() {
-        let saved = h.io.fresh_id()
+        let saved = h.io.local_id()
         h.loads.insert(saved.raw, Pending { doc: 0, what: .FontIndex })
         h.io.send(.LoadCache { id: saved, name: FONT_CACHE })
     }
@@ -178,7 +178,7 @@ priv fn is_font_path(path: str) -> bool {
 }
 
 priv fn read_font_file(mut h: Host, ix: u32) {
-    let id = h.io.fresh_id()
+    let id = h.io.local_id()
     h.loads.insert(id.raw, Pending { doc: 0, what: .FontFile(ix) })
     h.font.reading += 1
     h.io.send(.ReadFile { id, path: h.font.files[ix].path.clone() })
