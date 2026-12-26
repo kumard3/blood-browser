@@ -1,0 +1,32 @@
+name: Cases
+on:
+  push:
+    branches: [cases]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  run:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: fix, run: '51930786355', artifact: linux-build-fix, rounds: 3 }
+          - { name: main, run: '51920146138', artifact: linux-build-main, rounds: 2 }
+          - { name: chrome, rounds: 2 }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env: { GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: cd measure && npm init -y >/dev/null && npm i --silent playwright-core && google-chrome --version
+      - if: matrix.run
+        run: |
+          gh run download ${{ matrix.run }} -R "$GITHUB_REPOSITORY" -n ${{ matrix.artifact }} -D dl
+          mkdir -p bin && gunzip -c dl/bb.gz > bin/blood-browser && chmod +x bin/blood-browser
+          node measure/cases.mjs "$PWD/bin/blood-browser" 14000 ${{ matrix.rounds }}
+          echo "== agent mode, passwords"; node measure/vault.mjs "$PWD/bin/blood-browser" "$(mktemp -d)" | cut -c1-200
+      - if: ${{ !matrix.run }}
+        run: node measure/cases.mjs "$(which google-chrome)" 14000 ${{ matrix.rounds }}
