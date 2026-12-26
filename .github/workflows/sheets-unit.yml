@@ -1,0 +1,40 @@
+name: Sheets unit
+on:
+  push:
+    branches: [sheets-unit]
+permissions:
+  contents: read
+jobs:
+  run:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: unit-sheets, ref: share-adopted-sheets, command: BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching }
+          - { name: unit-emoji, ref: emoji-pictures-when-painted, command: BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching }
+          - { name: unit-tap, ref: tap-rebased, command: BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching }
+          - { name: build-sheets, ref: share-adopted-sheets, command: ./install.sh build --prefix "$RUNNER_TEMP/stage" }
+          - { name: build-tap, ref: tap-rebased, command: ./install.sh build --prefix "$RUNNER_TEMP/stage" }
+          - { name: build-main, ref: 4d93131c044feaf53c6225820845b498e67d8993, command: ./install.sh build --prefix "$RUNNER_TEMP/stage" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: '${{ matrix.ref }}', persist-credentials: false }
+      - run: |
+          sudo fallocate -l 20G /mnt/bb.swap || sudo fallocate -l 12G /mnt/bb.swap
+          sudo chmod 600 /mnt/bb.swap && sudo mkswap /mnt/bb.swap >/dev/null && sudo swapon /mnt/bb.swap || true
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang lld fonts-liberation fonts-noto-color-emoji fonts-noto-cjk >/dev/null
+          ./install.sh toolchain
+      - run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          (while sleep 60; do echo "$(date +%T) $(free -m | awk '/Mem/{print $3} /Swap/{print $3}' | xargs) MB used, swap"; done) &
+          ${{ matrix.command }}
+      - if: startsWith(matrix.name, 'build')
+        run: |
+          mkdir out && gzip -9nc "$RUNNER_TEMP/stage/bin/blood-browser" > out/bb.gz
+          node tests/smoke/smoke.mjs "$RUNNER_TEMP/stage/bin/blood-browser" --js
+      - if: startsWith(matrix.name, 'build')
+        uses: actions/upload-artifact@v7
+        with: { name: 'linux-${{ matrix.name }}', path: out/ }
