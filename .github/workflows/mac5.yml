@@ -1,7 +1,7 @@
-name: Mac four
+name: Mac five
 on:
   push:
-    branches: [mac4]
+    branches: [mac5]
 permissions:
   contents: read
   actions: read
@@ -18,5 +18,5 @@ jobs:
           for n in main tap emoji; do gunzip -c got/mac-$n/bb.gz > measure/bb-$n; chmod +x measure/bb-$n; done
           C="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; "$C" --version; sw_vers -productVersion
           cd measure && npm init -y >/dev/null && npm i --silent playwright-core
-          mkdir -p "$RUNNER_TEMP/h"; node font2.mjs "$PWD/bb-main" "$RUNNER_TEMP/h" 9000 | head -1
-          echo "== exact peak, one emoji"; node peak.mjs "$RUNNER_TEMP/h" 18900 8 "$PWD/bb-main" "$PWD/bb-emoji" "$PWD/bb-tap" "$C"
+          mkdir -p "$RUNNER_TEMP/h"; node font2.mjs "$PWD/bb-main" "$RUNNER_TEMP/h" 9000 > /dev/null
+          echo "== time, one emoji"; node emotime.mjs "$RUNNER_TEMP/h" 18900 15 "$PWD/bb-main" "$PWD/bb-emoji" "$PWD/bb-tap" "$C"
