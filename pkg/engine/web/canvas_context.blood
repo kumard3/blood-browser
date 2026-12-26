@@ -27,7 +27,14 @@ priv fn make_room(mut list: Vec<DecodedPicture>, need: u64, budget: u64) {
 
 /// `paint.picture_bitmap` for scripts, which remembers what it decoded. An encoded picture never changes.
 priv fn cv_picture(mut h: Host, ix: u32) -> Option<raster.Bitmap> {
-    let size = if ix < h.pictures.items.len() && h.pictures.items[ix] is .Encoded(e) { e.bytes.len() } else { return paint.picture_bitmap(mut h.db, h.pictures, ix) }
+    let size = if ix < h.pictures.items.len() && h.pictures.items[ix] is .Encoded(e) { e.bytes.len() } else {
+        let drawn = paint.picture_bitmap(mut h.db, h.pictures, ix)
+        for _ in 0..3 {
+            if !h.load_missing_fonts() { break }
+            drawn = paint.picture_bitmap(mut h.db, h.pictures, ix)
+        }
+        return move drawn
+    }
     h.canvases.draws += 1
     for i in 0..h.canvases.decoded.len() {
         if h.canvases.decoded[i].ix != ix || h.canvases.decoded[i].bytes != size { continue }

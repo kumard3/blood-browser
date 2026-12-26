@@ -15,6 +15,10 @@ priv struct FontFile {
     web: bool = false
     /// Nothing usable in it.
     bad: bool = false
+    /// `data` ends before the pictures of its colour glyphs.
+    head: bool = false
+    /// Its start isn't enough to lay text out.
+    whole: bool = false
     /// FontDb.version when bytes arrived that weren't there from the start.
     stamp: u64 = 0
 }
@@ -86,8 +90,16 @@ pub fn FontDb.new() -> FontDb {
 pub fn FontDb.add_file(mut db: FontDb, path: str, move bytes: Vec<u8>) {
     if (db.by_path.lookup_str(path)) is .Some(ix) {
         let f = ix.to_u64()
-        db.files[f].data = move bytes
         db.files[f].wanted = false
+        if db.files[f].head {
+            // Only `bitmap` waited for the rest: text keeps its measures. A start that came twice adds nothing.
+            if !bytes.is_empty() && bytes.len() < db.files[f].size { return }
+            db.files[f].head = false
+            if !bytes.is_empty() { db.files[f].data = move bytes }
+            for i in 0..db.faces.len() { if db.faces[i].file == ix { db.faces[i].parsed = false } }
+            return
+        }
+        db.files[f].data = move bytes
         db.words.clear()
         db.version += 1
         db.files[f].stamp = db.version
@@ -98,6 +110,29 @@ pub fn FontDb.add_file(mut db: FontDb, path: str, move bytes: Vec<u8>) {
     }
     let ix = db.index_bytes(path, bytes)
     db.files[ix.to_u64()].data = move bytes
+}
+
+/// Whether to try the start of an indexed file first: see `add_head`.
+pub fn FontDb.wants_head(db: FontDb, path: str) -> bool {
+    db.by_path.lookup_str(path) is .Some(ix) && db.files[ix].data.is_empty() && !db.files[ix].whole
+}
+
+/// The start of an indexed file, for layout. `missing()` names the file again when `bitmap` needs one of its
+/// pictures. False when more than those is left out: it takes the whole file then.
+pub fn FontDb.add_head(mut db: FontDb, path: str, move bytes: Vec<u8>) -> bool {
+    let .Some(ix) = db.by_path.lookup_str(path) else { return false }
+    if !index_prefix(bytes, IndexGap {}, true) { db.files[ix].whole = true; return false }
+    db.add_file(path, move bytes)
+    db.files[ix].head = true
+    true
+}
+
+/// Ask for the pictures of all colour fonts in use, for a consumer that can't paint twice.
+pub fn FontDb.want_pictures(mut db: FontDb) {
+    for i in 0..db.faces.len() {
+        let f = db.faces[i].file
+        if db.files[f].head { db.files[f].wanted = true }
+    }
 }
 
 /// Learn what a file holds without keeping its bytes. For a sample of both

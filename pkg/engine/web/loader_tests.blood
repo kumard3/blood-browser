@@ -166,6 +166,19 @@ test "an incomplete font index sample gets one full read even if layout stopped 
     }
 }
 
+test "a big font whose start isn't enough for layout is read whole, once" {
+    let h = Host.offline()?
+    defer h.close()
+    h.font.files.push(net.FontFile { path: "big.ttc", size: PICTURE_FONT + 1, mtime: 0 })
+    h.font.phase = .Ready
+    h.db.add_file("big.ttc", [])
+    assert head_first(h, 0)
+    h.font_file_arrived(FontRead { ix: 0, sampled: false }, .Some([0]))
+    assert h.font.reading == 1 && !head_first(h, 0)
+    h.font_file_arrived(FontRead { ix: 0, sampled: false }, .Some([0]))
+    assert h.font.reading == 0 && h.db.missing().is_empty()
+}
+
 test "late font replies cannot seed the next page's font cache" {
     let h = Host.offline()?
     defer h.close()
