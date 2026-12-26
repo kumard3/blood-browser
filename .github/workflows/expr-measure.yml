@@ -18,12 +18,4 @@ jobs:
           gh run download 51930786355 -R "$GITHUB_REPOSITORY" -n linux-build-fix -D bin/linux-build-fix
           for b in main fix; do gunzip -c bin/linux-build-$b/bb.gz > bin/$b && chmod +x bin/$b; done
           cd measure && npm init -y >/dev/null && npm i --silent playwright-core && google-chrome --version
-          for round in 1 2; do
-            echo "== round $round, main"; node growth.mjs "$PWD/../bin/main" 1${round}100
-            echo "== round $round, fix"; node growth.mjs "$PWD/../bin/fix" 1${round}300
-          done
           echo "== Chrome"; node growth.mjs "$(which google-chrome)" 13500
-      - if: always()
-        run: |
-          cd tests/cdp && (npm ci --silent || npm i --silent)
-          node run.mjs --browser "$GITHUB_WORKSPACE/bin/fix" --how connect --jobs 2 --quiet | tail -40

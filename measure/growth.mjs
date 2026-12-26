@@ -12,7 +12,8 @@ await Promise.all(Object.keys(pages).map(async (k, i) => {
   const p = spawn(BIN, chrome ? ['--headless=new', '--no-sandbox', '--no-first-run', `--remote-debugging-port=${port}`, `--user-data-dir=${home}`] : ['serve', '--cdp', `--port=${port}`], { env: { HOME: home, TMPDIR: home, PATH: '/usr/bin:/bin' }, detached: true, stdio: 'ignore' })
   const big = () => execSync('ps -axo pid=,pgid=,rss=,time=,args=').toString().trim().split('\n').map(l => l.trim().split(/\s+/)).filter(r => +r[1] === p.pid && (!chrome || r.includes('--type=renderer'))).sort((a, b) => b[2] - a[2])[0]
   try {
-    await sleep(3000); const b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 15000 }), pg = await (b.contexts()[0] ?? await b.newContext()).newPage()
+    let b; for (let n = 0; !b; n++) { await sleep(3000); b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`, { timeout: 15000 }).catch(e => { if (n > 12) throw e }) }
+    const pg = await (b.contexts()[0] ?? await b.newContext()).newPage()
     await pg.goto(`http://127.0.0.1:${+base + 90}/${k}`, { timeout: 15000 }); const n = await pg.evaluate(() => document.querySelectorAll('.c i').length); if (n !== 400) throw new Error('page not loaded')
     for (let t = 0; t < +secs; t += 5) { await sleep(5000); line.push(Math.round(big()[2] / 1024)) }
     st = 'ok, cpu ' + big()[3]
