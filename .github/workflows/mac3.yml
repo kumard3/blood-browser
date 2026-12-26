@@ -1,0 +1,55 @@
+name: Mac three
+on:
+  push:
+    branches: [mac3]
+permissions:
+  contents: read
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: main, ref: 4d93131c044feaf53c6225820845b498e67d8993 }
+          - { name: tap, ref: tap-rebased }
+          - { name: sheets, ref: share-adopted-sheets }
+          - { name: emoji, ref: emoji-pictures-when-painted }
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: '${{ matrix.ref }}', persist-credentials: false }
+      - run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          time ./install.sh build --prefix "$RUNNER_TEMP/stage"
+          P="$RUNNER_TEMP/stage/bin/blood-browser"
+          codesign --force --sign - --identifier dev.context.blood-browser "$P"
+          node tests/smoke/smoke.mjs "$P" --js | tail -5
+          mkdir out && gzip -9nc "$P" > out/bb.gz
+      - uses: actions/upload-artifact@v7
+        with: { name: 'mac-${{ matrix.name }}', path: out/ }
+  measure:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v7
+        with: { path: got }
+      - run: |
+          for n in main tap sheets emoji; do gunzip -c got/mac-$n/bb.gz > measure/bb-$n; chmod +x measure/bb-$n; done
+          C="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; "$C" --version; sw_vers -productVersion; sysctl -n machdep.cpu.brand_string
+          ls -la "/System/Library/Fonts/Apple Color Emoji.ttc"
+          cd measure && npm init -y >/dev/null && npm i --silent playwright-core && npm ls playwright-core | tail -2
+          for r in 1 2; do for n in main tap emoji; do
+            mkdir -p "$RUNNER_TEMP/h$r$n"
+            echo "== round $r, $n, empty font cache"; node font2.mjs "$PWD/bb-$n" "$RUNNER_TEMP/h$r$n" 9${r}00
+            echo "== round $r, $n, filled font cache"; node font2.mjs "$PWD/bb-$n" "$RUNNER_TEMP/h$r$n" 9${r}50
+          done; done
+          mkdir -p "$RUNNER_TEMP/hc"; echo "== Chrome"; node font2.mjs "$C" "$RUNNER_TEMP/hc" 9700
+          echo "== one emoji, text only and painted"; node emomem.mjs "$RUNNER_TEMP/h1main" 18900 "$PWD/bb-main" "$PWD/bb-emoji" "$C"
+          echo "== emoji output, main and emoji"; node emo.mjs "$RUNNER_TEMP/h1main" 18700 "$PWD/bb-main" "$PWD/bb-emoji"
+          for n in main sheets; do echo "== shared sheet, $n"; node adopt.mjs "$PWD/bb-$n" 18200; done
+          echo "== shared sheet, Chrome"; node adopt.mjs "$C" 18400
