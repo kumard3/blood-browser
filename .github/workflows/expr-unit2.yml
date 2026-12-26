@@ -1,7 +1,7 @@
-name: Expr unit
+name: Expr unit two
 on:
   push:
-    branches: [expr-unit]
+    branches: [expr-unit2]
 permissions:
   contents: read
 jobs:
@@ -11,8 +11,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: unit-fix, ref: share-length-expressions, command: BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching }
-          - { name: unit-main, ref: 38f6a2459b53ebb882a5b4be82f89be4b1bbf2cf, command: BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching }
+          - { name: unit-fix-a, ref: share-length-expressions, command: BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching }
+          - { name: unit-fix-b, ref: share-length-expressions, command: BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching }
+          - { name: unit-main-b, ref: 38f6a2459b53ebb882a5b4be82f89be4b1bbf2cf, command: BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching }
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -25,6 +26,7 @@ jobs:
           ./install.sh toolchain
       - run: |
           export PATH="$HOME/.blood/bin:$PATH"
+          (while sleep 60; do echo "$(date +%T) $(free -m | awk '/Mem/{print $3} /Swap/{print $3}' | xargs) MB used, swap"; done) &
           ${{ matrix.command }}
       - if: startsWith(matrix.name, 'build')
         run: |
