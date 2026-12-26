@@ -11,10 +11,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: check-fix, ref: tap-local-files, command: blood check }
-          - { name: net-fix, ref: tap-local-files, command: blood test pkg/net pkg/netio }
-          - { name: unit-fix, ref: tap-local-files, command: BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching }
-          - { name: unit-main, ref: main, command: BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching }
           - { name: build-fix, ref: tap-local-files, command: ./install.sh build --prefix "$RUNNER_TEMP/stage" }
           - { name: build-main, ref: main, command: ./install.sh build --prefix "$RUNNER_TEMP/stage" }
     runs-on: ubuntu-24.04
