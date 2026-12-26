@@ -1,0 +1,103 @@
+name: Our version
+on:
+  push:
+    branches: [ours-test]
+permissions:
+  contents: read
+  actions: read
+env:
+  MAIN: 7de0bf2d81da4c5505af7010505c4ca4ab850599
+jobs:
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: ours, persist-credentials: false }
+      - run: |
+          sudo fallocate -l 20G /mnt/bb.swap || sudo fallocate -l 12G /mnt/bb.swap
+          sudo chmod 600 /mnt/bb.swap && sudo mkswap /mnt/bb.swap >/dev/null && sudo swapon /mnt/bb.swap || true
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang lld fonts-liberation fonts-noto-color-emoji fonts-noto-cjk >/dev/null
+          ./install.sh toolchain
+      - run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          BLOOD_TEST_COHORT=1 BLOOD_TEST_VM=1 blood test --all-reaching
+  linux-build:
+    name: linux ${{ matrix.name }}
+    strategy: { fail-fast: false, matrix: { include: [{ name: main, ref: 7de0bf2d81da4c5505af7010505c4ca4ab850599 }, { name: ours, ref: ours }] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: '${{ matrix.ref }}', persist-credentials: false }
+      - run: |
+          sudo fallocate -l 20G /mnt/bb.swap || sudo fallocate -l 12G /mnt/bb.swap
+          sudo chmod 600 /mnt/bb.swap && sudo mkswap /mnt/bb.swap >/dev/null && sudo swapon /mnt/bb.swap || true
+          sudo apt-get update -qq && sudo apt-get install -y -qq clang lld fonts-liberation fonts-noto-color-emoji fonts-noto-cjk >/dev/null
+          ./install.sh build --prefix "$RUNNER_TEMP/stage"
+          node tests/smoke/smoke.mjs "$RUNNER_TEMP/stage/bin/blood-browser" --js | tail -3
+          mkdir out && gzip -9nc "$RUNNER_TEMP/stage/bin/blood-browser" > out/bb.gz
+      - uses: actions/upload-artifact@v7
+        with: { name: 'linux-${{ matrix.name }}', path: out/ }
+  linux-test:
+    needs: linux-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/checkout@v7
+        with: { ref: ours, path: src, persist-credentials: false }
+      - uses: actions/download-artifact@v7
+        with: { path: got, pattern: 'linux-*' }
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-liberation fonts-noto-color-emoji fonts-noto-cjk fonts-noto-core >/dev/null
+          for n in main ours; do gunzip -c got/linux-$n/bb.gz > measure/bb-$n; chmod +x measure/bb-$n; done
+          cd measure && npm init -y >/dev/null && npm i --silent playwright-core; google-chrome --version; mkdir -p "$RUNNER_TEMP/h"
+          echo "== emoji cases"; node emowide.mjs "$RUNNER_TEMP/h" 18970 "$PWD/bb-main" "$PWD/bb-ours"
+          echo "== shared sheets, random steps"; node adoptfuzz.mjs 18800 6 "$PWD/bb-main" "$PWD/bb-ours"
+          echo "== long run"; node longrun.mjs "$RUNNER_TEMP/h" 18990 6 "$PWD/bb-main" "$PWD/bb-ours" "$(which google-chrome)"
+      - if: always()
+        run: cd measure && echo "== login and automation cases" && node cases.mjs "$PWD/bb-ours" 14000 2
+      - if: always()
+        run: |
+          cd src/tests/cdp && (npm ci --silent || npm i --silent)
+          node run.mjs --browser "$GITHUB_WORKSPACE/measure/bb-ours" --how connect --jobs 2 --quiet | tail -15
+  mac-build:
+    name: mac ${{ matrix.name }}
+    strategy: { fail-fast: false, matrix: { include: [{ name: main, ref: 7de0bf2d81da4c5505af7010505c4ca4ab850599 }, { name: ours, ref: ours }] } }
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: '${{ matrix.ref }}', persist-credentials: false }
+      - run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          ./install.sh build --prefix "$RUNNER_TEMP/stage"
+          P="$RUNNER_TEMP/stage/bin/blood-browser"; codesign --force --sign - --identifier dev.context.blood-browser "$P"
+          node tests/smoke/smoke.mjs "$P" --js | tail -3
+          mkdir out && gzip -9nc "$P" > out/bb.gz
+      - uses: actions/upload-artifact@v7
+        with: { name: 'mac-${{ matrix.name }}', path: out/ }
+  mac-test:
+    needs: mac-build
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v7
+        with: { path: got, pattern: 'mac-*' }
+      - run: |
+          for n in main ours; do gunzip -c got/mac-$n/bb.gz > measure/bb-$n; chmod +x measure/bb-$n; done
+          C="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; "$C" --version; sw_vers -productVersion
+          cd measure && npm init -y >/dev/null && npm i --silent playwright-core; mkdir -p "$RUNNER_TEMP/h"; node font2.mjs "$PWD/bb-main" "$RUNNER_TEMP/h" 9000 > /dev/null
+          echo "== emoji cases"; node emowide.mjs "$RUNNER_TEMP/h" 18970 "$PWD/bb-main" "$PWD/bb-ours"
+          echo "== exact peak, one emoji"; node peak.mjs "$RUNNER_TEMP/h" 18000 6 "$PWD/bb-main" "$PWD/bb-ours"
+          echo "== time, one emoji"; node emotime.mjs "$RUNNER_TEMP/h" 18200 15 "$PWD/bb-main" "$PWD/bb-ours" "$C"
+          echo "== long run"; node longrun.mjs "$RUNNER_TEMP/h" 18990 6 "$PWD/bb-main" "$PWD/bb-ours"
+      - if: always()
+        run: cd measure && echo "== login and automation cases" && node cases.mjs "$PWD/bb-ours" 14000 2
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: { name: wide-mac, path: measure/wide }
