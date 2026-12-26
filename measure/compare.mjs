@@ -1,0 +1,5 @@
+import { readFileSync } from 'node:fs'
+const [a, b] = [process.argv[2], process.argv[3]].map(f => JSON.parse(readFileSync(f, 'utf8'))), words = t => (t ?? '').toLowerCase().match(/[a-z]{3,}/g) ?? []; let same = 0, rows = []
+for (const k of Object.keys(b)) { const x = a[k] ?? {}, y = b[k], X = new Set(words(x.text)), Y = new Set(words(y.text)), both = [...Y].filter(w => X.has(w)).length, sim = x.fail ? 0 : (2 * both + 1) / (X.size + Y.size + 1); if (sim > .9 && !x.fail && x.status === y.status) same++; else rows.push(`${k}  same words ${(sim * 100).toFixed(0)}%, http ${x.status}/${y.status}, elements ${x.els}/${y.els} ${x.fail ?? ''}${y.fail ? ' CHROME: ' + y.fail : ''}\n     blood:  ${(x.text ?? '').slice(0, 170)}\n     chrome: ${(y.text ?? '').slice(0, 170)}`)
+  const ex = (x.errs ?? []).filter(e => !(y.errs ?? []).length); if (ex.length) rows.push(`${k}  script error only in blood: ${ex[0]}`) }
+console.log(`${same} of ${Object.keys(b).length} pages show the same text and status as Chrome`); console.log(rows.join('\n'))
