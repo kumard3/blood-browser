@@ -6,18 +6,32 @@ permissions:
   contents: read
 jobs:
   tap:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: tap-a, ref: tap-local-files }
+          - { name: tap-b, ref: tap-local-files }
+          - { name: main, ref: 4d93131c044feaf53c6225820845b498e67d8993 }
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with: { path: m, persist-credentials: false }
       - uses: actions/checkout@v7
-        with: { ref: tap-local-files, path: r, persist-credentials: false }
+        with: { ref: '${{ matrix.ref }}', path: r, persist-credentials: false }
       - run: |
           sudo fallocate -l 20G /mnt/bb.swap || sudo fallocate -l 12G /mnt/bb.swap
           sudo chmod 600 /mnt/bb.swap && sudo mkswap /mnt/bb.swap >/dev/null && sudo swapon /mnt/bb.swap || true
+          swapon --show; free -m; df -h / /mnt; nproc; lscpu | grep 'Model name'
           sudo apt-get update -qq && sudo apt-get install -y -qq clang lld fonts-liberation fonts-noto-color-emoji fonts-noto-cjk fonts-noto-core >/dev/null
-          cd r && git log -1 --format=%h && ./install.sh toolchain && export PATH="$HOME/.blood/bin:$PATH" && ./install.sh build --prefix "$RUNNER_TEMP/stage"
+          cd r && git log -1 --format=%h
+          ./install.sh toolchain
+      - run: |
+          cd r; export PATH="$HOME/.blood/bin:$PATH"
+          (while sleep 15; do echo "$(date +%T) $(free -m | awk '/Mem/{print $3} /Swap/{print $3}' | xargs) MB used, swap; $(ps -eo rss=,etimes=,comm= --sort=-rss | head -1 | xargs)"; done) &
+          sudo systemd-run --scope --quiet -p MemoryMax=13500M -p MemorySwapMax=infinity --uid="$(id -u)" --gid="$(id -g)" env HOME="$HOME" PATH="$PATH" RUNNER_TEMP="$RUNNER_TEMP" timeout 1200 ./install.sh build --prefix "$RUNNER_TEMP/stage"
       - run: |
           B="$RUNNER_TEMP/stage/bin/blood-browser"; (cd r && node tests/smoke/smoke.mjs "$B" --js | tail -2)
           cd m/measure && npm init -y >/dev/null && npm i --silent playwright-core
