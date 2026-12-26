@@ -50,3 +50,29 @@ test "named outline coverage precedes emoji fallback but not an explicit present
     assert db.info(color).color && db.synth(color).1
     assert db.info(db.emoji_in(id,'A',["sans-serif"],false,.Normal)).color
 }
+
+test "a font without its pictures lays text out and has them read once something paints" {
+    let whole = fix(FIX_SBIX)
+    let at = read_tables(whole, 0).sbix.at
+    let db = FontDb.new()
+    db.index_file("/emoji.ttc", whole.len(), 0, whole)
+    let id = db.select(Query { families: ["Fix Bitmap"] }, 'A')
+    let o = ShapeOptions { size: 12.0 }
+    let _ = db.shape("A", id, o)
+    assert db.missing() == ["/emoji.ttc"] && db.wants_head("/emoji.ttc")
+    assert !db.add_head("/emoji.ttc", whole.slice(0, at / 2)) && !db.wants_head("/emoji.ttc")
+    assert db.add_head("/emoji.ttc", whole.slice(0, at)) && !db.wants_head("/emoji.ttc")
+    let advance = db.shape("A", id, o).width
+    let other = fix_db(FIX_SBIX)
+    let same = other.select(Query { families: ["Fix Bitmap"] }, 'A')
+    assert advance > 0.0 && advance == other.shape("A", same, o).width
+    let version = db.version
+    assert db.missing().is_empty()
+    assert db.bitmap(id, 2, 12.0) is .None
+    assert db.missing() == ["/emoji.ttc"]
+    db.add_file("/emoji.ttc", whole.slice(0, at))
+    assert db.bitmap(id, 2, 12.0) is .None && db.missing() == ["/emoji.ttc"]
+    db.add_file("/emoji.ttc", move whole)
+    assert db.bitmap(id, 2, 12.0) is .Some(b) && b.ppem == 16
+    assert db.missing().is_empty() && db.version == version
+}

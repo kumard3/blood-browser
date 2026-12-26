@@ -68,6 +68,10 @@ priv fn cv_source(mut rt: js.Runtime, value: js.Value, extended: bool) -> ImageB
             images.items.push(.Vector(html.parse(bytes,html.Options { charset:"utf-8" })))
         } else { images.items.push(paint.probe(move bytes)) }
         out.bm = paint.picture_bitmap(mut rt.host.db,images,0) ?? raster.Bitmap.new(0,0)
+        for _ in 0..3 {
+            if !rt.host.load_missing_fonts() { break }
+            out.bm = paint.picture_bitmap(mut rt.host.db,images,0) ?? raster.Bitmap.new(0,0)
+        }
     } else if r.cls == CLS_HTML_IMAGE_ELEMENT || r.cls == CLS_SVG_IMAGE_ELEMENT || r.cls == CLS_HTML_VIDEO_ELEMENT {
         let .Some(use) = rt.host.view.images.lookup(r.ix) else { return ImageBitmap {} }
         let slot: view ImageSlot = rt.host.images[use.ix]

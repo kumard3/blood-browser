@@ -360,7 +360,8 @@ priv fn unit_metrics(d: [u8], t: Tables, upem: u32) -> UnitMetrics {
 /// Tables needed by the index may come after the outlines. For a partial read
 /// return false until all the metadata is present, rather than poisoning the
 /// path cache with incomplete names, coverage or collection directories.
-priv fn index_prefix(d: [u8], gap: IndexGap) -> bool {
+/// With `layout`, everything but the pictures of colour glyphs has to be there.
+priv fn index_prefix(d: [u8], gap: IndexGap, layout: bool = false) -> bool {
     let head = if gap.skipped == 0 { d.len() } else { gap.head }
     if head < 12 { return false }
     if rd32(d, 0) == tag4("ttcf") {
@@ -375,13 +376,15 @@ priv fn index_prefix(d: [u8], gap: IndexGap) -> bool {
         if n > 4096 || at + 12 + n * 16 > head { return false }
         for i in 0..n {
             let r = at + 12 + i * 16
-            match rd32(d, r) {
-                0x68656164 | 0x68686561 | 0x6D617870 | 0x6E616D65 | 0x636D6170 | 0x4F532F32 | 0x706F7374 | 0x66766172 => {
-                    let size = off32(d, r + 12)
-                    let .Some(pos) = gap.offset(off32(d, r + 8), size) else { return false }
-                    if pos + size > d.len() { return false }
-                }
-                _ => {}
+            let needed = match rd32(d, r) {
+                0x68656164 | 0x68686561 | 0x6D617870 | 0x6E616D65 | 0x636D6170 | 0x4F532F32 | 0x706F7374 | 0x66766172 => true
+                0x73626978 | 0x43424454 => false
+                _ => layout
+            }
+            if needed {
+                let size = off32(d, r + 12)
+                let .Some(pos) = gap.offset(off32(d, r + 8), size) else { return false }
+                if pos + size > d.len() { return false }
             }
         }
     }
