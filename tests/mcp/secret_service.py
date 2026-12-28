@@ -1,4 +1,4 @@
-"""Isolated Linux Secret Service end-to-end MCP regression (synthetic only)."""
+"""Isolated Secret Service (Linux) and Keychain (macOS) end-to-end MCP regression (synthetic only)."""
 import asyncio
 import os
 import secrets
@@ -13,6 +13,7 @@ from pathlib import Path
 import mcp
 
 BIN = str(Path(sys.argv[1]).resolve())
+MAC = sys.platform == "darwin"
 received = {"ok": False}
 
 
@@ -54,7 +55,7 @@ async def exercise(base, secret, home, data, runtime, wrong_origin=False):
         "HOME": home,
         "XDG_DATA_HOME": data,
         "XDG_RUNTIME_DIR": runtime,
-        "DBUS_SESSION_BUS_ADDRESS": os.environ["DBUS_SESSION_BUS_ADDRESS"],
+        "DBUS_SESSION_BUS_ADDRESS": os.environ.get("DBUS_SESSION_BUS_ADDRESS", ""),
     }
     granted = "http://127.0.0.1:1" if wrong_origin else base
     params = mcp.StdioServerParameters(
@@ -76,6 +77,40 @@ async def exercise(base, secret, home, data, runtime, wrong_origin=False):
         assert (await call(client, secret, "fill", selector="#p", secret="service:STORE157")).is_error
 
 
+def unlock(env):
+    if MAC:
+        # HOME is the temporary folder, so the user's own keychains are never opened.
+        keychain = os.path.join(env["HOME"], "Library/Keychains/issue157.keychain-db")
+        for folder in ("Preferences", "Keychains"):
+            os.makedirs(os.path.join(env["HOME"], "Library", folder))
+        for args in (["create-keychain", "-p", "test-password-157"], ["list-keychains", "-d", "user", "-s"],
+                     ["default-keychain", "-d", "user", "-s"], ["unlock-keychain", "-p", "test-password-157"]):
+            subprocess.run(["/usr/bin/security", *args, keychain], capture_output=True, env=env, timeout=10, check=True)
+        return
+    # Parse only known daemon exports in memory; do not source shell output.
+    daemon = subprocess.run(
+        ["gnome-keyring-daemon", "--unlock", "--components=secrets"],
+        input=b"test-password-157", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        env=env, timeout=10, check=True,
+    )
+    for line in daemon.stdout.decode().splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            if key == "GNOME_KEYRING_CONTROL":
+                os.environ[key] = value
+
+
+def store(base, value, env):
+    if MAC:
+        command = ["/usr/bin/security", "add-generic-password", "-U", "-s", "blood-browser",
+                   "-a", "STORE157 " + base, "-w", value]
+    else:
+        command = ["/usr/bin/secret-tool", "store", "--label=issue157", "blood-browser", "STORE157", "origin", base]
+    stored = subprocess.run(command, input=value.encode(), capture_output=True, env=env, timeout=10)
+    if stored.returncode:
+        fail("could not store the synthetic item")
+
+
 def child_mode(base):
     secret = sys.stdin.read()
     if not secret or len(secret) > 4096:
@@ -85,24 +120,8 @@ def child_mode(base):
         for directory in (home, data, runtime):
             os.makedirs(directory)
         env = os.environ | {"HOME": home, "XDG_DATA_HOME": data, "XDG_RUNTIME_DIR": runtime}
-        # Parse only known daemon exports in memory; do not source shell output.
-        daemon = subprocess.run(
-            ["gnome-keyring-daemon", "--unlock", "--components=secrets"],
-            input=b"test-password-157", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            env=env, timeout=10, check=True,
-        )
-        for line in daemon.stdout.decode().splitlines():
-            if "=" in line:
-                key, value = line.split("=", 1)
-                if key == "GNOME_KEYRING_CONTROL":
-                    os.environ[key] = value
-        stored = subprocess.run(
-            ["/usr/bin/secret-tool", "store", "--label=issue157", "blood-browser", "STORE157", "origin", base],
-            input=secret.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            env=env, timeout=10,
-        )
-        if stored.returncode:
-            fail("could not store synthetic keyring item")
+        unlock(env)
+        store(base, secret, env)
         # Keep one MCP process open, then replace the disposable item's value.
         # A later fill must use only the startup cache, not contact Secret Service.
         async def cached_after_change():
@@ -113,12 +132,7 @@ def child_mode(base):
             )
             async with mcp.Client(params, read_timeout_seconds=12) as client:
                 assert not (await call(client, secret, "goto", url=base + "/")).is_error
-                changed = subprocess.run(
-                    ["/usr/bin/secret-tool", "store", "--label=issue157-changed", "blood-browser", "STORE157", "origin", base],
-                    input=b"changed-synthetic-value", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    env=env, timeout=10,
-                )
-                assert not changed.returncode
+                store(base, "changed-synthetic-value", env)
                 fill = await asyncio.wait_for(
                     call(client, secret, "fill", selector="#p", secret="STORE157"), timeout=1
                 )
@@ -128,6 +142,8 @@ def child_mode(base):
         asyncio.run(exercise(base, secret, home, data, runtime))
         asyncio.run(cached_after_change())
         asyncio.run(exercise(base, secret, home, data, runtime, wrong_origin=True))
+        if MAC:
+            return
         # An unavailable first grant consumes the bounded startup lookup time.
         # MCP must still initialize; the later grant stays unavailable instead
         # of making ordinary tools or the process fail to start.
@@ -156,7 +172,8 @@ def main():
         BIN = str(Path(sys.argv[1]).resolve())
         child_mode(sys.argv[3])
         return
-    secret = "synthetic-" + secrets.token_hex(16)
+    # security(1) prints a password with a backslash as hex.
+    secret = "synthetic-\\" + secrets.token_hex(16)
     server = ThreadingHTTPServer(("127.0.0.1", 0), LoginFixture)
     server.password = secret
     thread = threading.Thread(target=server.serve_forever)
@@ -164,7 +181,7 @@ def main():
     try:
         base = f"http://127.0.0.1:{server.server_port}"
         child = subprocess.run(
-            ["dbus-run-session", "--", sys.executable, __file__, BIN, "--child", base],
+            [*([] if MAC else ["dbus-run-session", "--"]), sys.executable, __file__, BIN, "--child", base],
             input=secret.encode(), stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=45,
         )
         if child.returncode:
