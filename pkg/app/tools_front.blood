@@ -2,30 +2,41 @@ namespace app
 
 priv const FRAME_TOOL: u8 = 4
 
-/// Linux Secret Service lookup through the fixed system binary. Arguments are
-/// data-only attributes; the credential value arrives only on stdout. This is
-/// called at stdio MCP startup, never from a request poller.
-priv fn secret_service_value(name:str,origin:str,remaining:u64) -> str needs { std.sys.Process } {
-    if std.os.target() != .Linux || remaining == 0 { return "" }
-    let path = "/usr/bin/secret-tool"
-    let cmd = std.sys.command(path)
-    std.sys.arg(mut cmd,"lookup")
-    std.sys.arg(mut cmd,"blood-browser")
-    std.sys.arg(mut cmd,name)
-    std.sys.arg(mut cmd,"origin")
-    std.sys.arg(mut cmd,origin)
-    std.sys.timeout(mut cmd,remaining)
-    let out = std.sys.Process.run_status(cmd) ?? return ""
-    if !(out.status is .Code { code:0 }) || out.timed_out || out.stdout.len() > 4097 { return "" }
-    // secret-tool output is an opaque credential, not line-oriented data.
-    if out.stdout.contains("\r") { return "" }
-    base.own(out.stdout)
+/// The password `security -g` prints. A plain one is in quotes, as it is. One with
+/// a backslash, an accent or a line break is hex after 0x. `-w` prints that hex
+/// bare, so it can't be told from a password that looks like hex.
+priv fn keychain_password(printed:str) -> str {
+    if !printed.starts_with("password: ") || !printed.ends_with("\n") { return "" }
+    let p = printed[10..printed.len()-1]
+    if p.len() > 2 && p.starts_with("\"") && p.ends_with("\"") { return base.own(p[1..p.len()-1]) }
+    if !p.starts_with("0x") { return "" }
+    let bytes = std.bytes.Bytes.new()
+    let _ = bytes.push_hex_decoded(p[2..p.find(" ") ?? p.len()]) ?? return ""
+    base.own(std.text.from_utf8_slice(bytes.view_of()) ?? return "")
 }
 
-/// Resolve every explicitly opted-in Secret Service grant once, before the
+/// Secret Service (Linux) or Keychain (macOS) lookup through the fixed system
+/// binary. Arguments are data-only attributes; the credential value arrives only
+/// on a pipe. This is called at stdio MCP startup, never from a request poller.
+priv fn secret_service_value(name:str,origin:str,remaining:u64) -> str needs { std.sys.Process } {
+    let mac = std.os.target() == .MacOs
+    if !mac && std.os.target() != .Linux || remaining == 0 { return "" }
+    let cmd = std.sys.command(if mac { "/usr/bin/security" } else { "/usr/bin/secret-tool" })
+    if mac { for a in ["find-generic-password","-s","blood-browser","-a","$name $origin","-g"] { std.sys.arg(mut cmd,a) } }
+    else { for a in ["lookup","blood-browser",name.clone(),"origin",origin.clone()] { std.sys.arg(mut cmd,a) } }
+    std.sys.timeout(mut cmd,remaining)
+    let out = std.sys.Process.run_status(cmd) ?? return ""
+    if !(out.status is .Code { code:0 }) || out.timed_out { return "" }
+    let value = if mac { keychain_password(out.stderr) } else { base.own(out.stdout) }
+    // The output is an opaque credential, not line-oriented data.
+    if value.len() > 4096 || value.contains("\r") { return "" }
+    value
+}
+
+/// Resolve every explicitly opted-in system store grant once, before the
 /// server starts its poller. The total budget is shared to prevent a long
 /// grant list from extending startup indefinitely. A failed grant remains
-/// unavailable for this session; restart to refresh Secret Service values.
+/// unavailable for this session; restart to refresh the values.
 priv fn secret_service_startup(mut opts:ToolPolicy) needs { std.sys.Process } {
     let deadline = std.perf.now_ns() + 5_000_000_000
     for grant in opts.grants {

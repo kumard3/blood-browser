@@ -22,6 +22,7 @@ All notable changes to Blood Browser are documented in this file.
 
 ### Added
 
+- `blood-browser mcp --secret-service` reads passwords from Keychain on macOS.
 - GitHub community files: issue forms for bugs, features, and site
   compatibility; a Contributor Covenant Code of Conduct; CODEOWNERS;
   Dependabot configuration; and CI checks for repository metadata and the web

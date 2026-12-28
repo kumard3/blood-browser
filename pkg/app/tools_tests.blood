@@ -45,3 +45,13 @@ test "tool windows and grants do not leak the unmasked value" {
     assert !tool_admit(mut rate,300)
     assert tool_admit(mut rate,1_000_000_000)
 }
+
+test "a Keychain password is read as it was typed" {
+    assert keychain_password("password: \"plain-Abc123\"\n") == "plain-Abc123"
+    assert keychain_password("password: \"0x414243\"\n") == "0x414243"
+    assert keychain_password("password: \"has \"quotes\" in  \"\n") == "has \"quotes\" in  "
+    assert keychain_password("password: \"\"\"\n") == "\""
+    assert keychain_password("password: 0x6261636B5C736C617368  \"back\\134slash\"\n") == "back\\slash"
+    assert keychain_password("password: 0xC3A9 \n") == "é"
+    for bad in ["","password: \n","password: 0x\n","password: 0xC3 \n","password: 0x4 \n","password: \"cut","security: not found\n"] { assert keychain_password(bad) == "" }
+}
